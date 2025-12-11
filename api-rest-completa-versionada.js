@@ -87,6 +87,7 @@ function verificarToken(req, res, next) {
   try {
     const decode = jwt.verify(token, privateKey);
     req.usuario = decode;
+    next();
   } catch (error) {
     return sendResponse(
       res,
@@ -95,8 +96,26 @@ function verificarToken(req, res, next) {
       req.requestedFormat
     );
   }
-  next();
 }
+
+//middleware logger
+app.use((req, res, next) => {
+  const start = Date.now();
+  const timestamp = new Date().toISOString();
+
+  console.log(`[${timestamp}] ${req.method} ${req.url} - IP: ${req.ip}`);
+
+  res.on("finish", () => {
+    const duration = Date.now() - start;
+    console.log(
+      `[${new Date().toISOString()}] ${req.method} ${req.url} - ${
+        res.statusCode
+      } - ${duration}ms`
+    );
+  });
+
+  next();
+});
 
 // Función helper para respuestas
 function sendResponse(res, data, statusCode = 200, format = "json") {
