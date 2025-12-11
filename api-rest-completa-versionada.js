@@ -5,6 +5,7 @@ app.use(express.json());
 
 const jwt = require("jsonwebtoken");
 const privateKey = "privatekey";
+const { rateLimit } = require("express-rate-limit");
 
 // Base de datos simulada
 let productos = [
@@ -27,6 +28,25 @@ let productos = [
 ];
 
 let siguienteId = 3;
+
+// rate limit config
+const rateLimitIp = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  limit: 100,
+  message: { error: "Demasiadas solicitudes, intenta de nuevo más tarde" },
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+});
+
+const rateLimitLogin = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  limit: 5,
+  message: { error: "Demasiados intentos de login, intenta en 15 minutos" },
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  ipv6Subnet: 56,
+  skipSuccessfulRequests: true
+});
 
 // Función helper para XML
 function objectToXML(obj, rootName = "response") {
@@ -154,7 +174,7 @@ function createVersionedRouter(version) {
 const v1Router = createVersionedRouter("v1");
 const v2Router = createVersionedRouter("v2");
 
-v2Router.post("/auth/login", (req, res) => {
+v2Router.post("/auth/login", rateLimitLogin, (req, res) => {
   const { email, password } = req.body;
   if (!email || !password) {
     return sendResponse(
@@ -217,7 +237,7 @@ v1Router.get("/productos", (req, res) => {
   );
 });
 
-v1Router.get("/productos/:id", (req, res) => {
+v1Router.get("/productos/:id", rateLimitIp, (req, res) => {
   const id = parseInt(req.params.id);
   const producto = productos.find((p) => p.id === id);
 
@@ -273,7 +293,7 @@ v1Router.post("/productos", (req, res) => {
 });
 
 // API V2 - Avanzada
-v2Router.get("/productos", (req, res) => {
+v2Router.get("/productos", rateLimitIp, (req, res) => {
   const {
     categoria,
     precio_min,
@@ -339,7 +359,7 @@ v2Router.get("/productos", (req, res) => {
   sendResponse(res, respuesta, 200, req.requestedFormat);
 });
 
-v2Router.get("/productos/:id", (req, res) => {
+v2Router.get("/productos/:id", rateLimitIp, (req, res) => {
   const id = parseInt(req.params.id);
   const producto = productos.find((p) => p.id === id);
 
