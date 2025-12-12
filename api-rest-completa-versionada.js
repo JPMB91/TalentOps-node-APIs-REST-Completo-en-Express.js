@@ -1,11 +1,13 @@
 // api-rest-completa-versionada.js
 const express = require("express");
+require('dotenv').config();
 const app = express();
 app.use(express.json());
 
 const jwt = require("jsonwebtoken");
-const privateKey = "privatekey";
+const privateKey = process.env.JWT_SECRET || "privatekey";
 const { rateLimit } = require("express-rate-limit");
+
 
 // docs
 const swaggerUi = require("swagger-ui-express");
@@ -777,12 +779,3 @@ process.on("SIGINT", () => {
   process.exit(0);
 });
 
-// Ejercicio: Extiende la API versionada agregando:
-
-// autenticación JWT,
-
-// rate limiting,
-// logging de operaciones,
-
-// documentación OpenAPI automática,
-// y un sistema de webhooks para notificar cambios en productos.
