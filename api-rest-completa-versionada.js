@@ -7,6 +7,38 @@ const jwt = require("jsonwebtoken");
 const privateKey = "privatekey";
 const { rateLimit } = require("express-rate-limit");
 
+// docs
+const swaggerUi = require("swagger-ui-express");
+const swaggerDocument = require("./swagger-output.json");
+
+// webhook
+let webhooks = [
+  {
+    url: "https://webhook.site/719e35de-0d05-485a-baf7-687cfcf7e9df",
+    eventos: ["crear", "actualizar", "eliminar"],
+  },
+];
+
+async function dispararWebhook(evento, data) {
+  const eventosSuscritos = webhooks.filter((w) => w.eventos.includes(evento));
+
+  for (const webhook of eventosSuscritos) {
+    try {
+      await fetch(webhook.url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          evento: evento,
+          timestamp: new Date().toISOString(),
+          data: data,
+        }),
+      });
+      console.log(`webhook enviado a ${webhook.url} - Evento: ${evento}`);
+    } catch (error) {
+      console.error(`Error enviando webhook a ${webhook.url}:`, error.message);
+    }
+  }
+}
 // Base de datos simulada
 let productos = [
   {
@@ -45,7 +77,7 @@ const rateLimitLogin = rateLimit({
   standardHeaders: "draft-8",
   legacyHeaders: false,
   ipv6Subnet: 56,
-  skipSuccessfulRequests: true
+  skipSuccessfulRequests: true,
 });
 
 // Función helper para XML
@@ -208,6 +240,93 @@ v2Router.post("/auth/login", rateLimitLogin, (req, res) => {
       success: true,
       token: token,
       expiresIn: "1h",
+    },
+    200,
+    req.requestedFormat
+  );
+});
+
+// registrar webhook
+v2Router.post("/webhooks", verificarToken, (req, res) => {
+  const { url, eventos } = req.body;
+
+  if (!url || !eventos || !Array.isArray(eventos)) {
+    return sendResponse(
+      res,
+      {
+        error: "Se requiere url y eventos (array)",
+      },
+      400,
+      req.requestedFormat
+    );
+  }
+
+  const eventosValidos = ["crear", "actualizar", "eliminar"];
+  const eventosInvalidos = eventos.filter((e) => !eventosValidos.includes(e));
+
+  if (eventosInvalidos.length > 0) {
+    return sendResponse(
+      res,
+      {
+        error: "Eventos inválidos",
+        eventosValidos,
+      },
+      400,
+      req.requestedFormat
+    );
+  }
+
+  webhooks.push({ url, eventos });
+
+  sendResponse(
+    res,
+    {
+      success: true,
+      message: "Webhook registrado",
+      webhook: { url, eventos },
+    },
+    201,
+    req.requestedFormat
+  );
+});
+
+// listar webhooks
+v2Router.get("/webhooks", verificarToken, (req, res) => {
+  sendResponse(
+    res,
+    {
+      success: true,
+      webhooks,
+    },
+    200,
+    req.requestedFormat
+  );
+});
+
+// Eliminar webhook
+v2Router.delete("/webhooks", verificarToken, (req, res) => {
+  const { url } = req.body;
+
+  const indice = webhooks.findIndex((w) => w.url === url);
+
+  if (indice === -1) {
+    return sendResponse(
+      res,
+      {
+        error: "Webhook no encontrado",
+      },
+      404,
+      req.requestedFormat
+    );
+  }
+
+  webhooks.splice(indice, 1);
+
+  sendResponse(
+    res,
+    {
+      success: true,
+      message: "Webhook eliminado",
     },
     200,
     req.requestedFormat
@@ -383,7 +502,7 @@ v2Router.get("/productos/:id", rateLimitIp, (req, res) => {
   );
 });
 
-v2Router.post("/productos", verificarToken, (req, res) => {
+v2Router.post("/productos", verificarToken, async (req, res) => {
   const { nombre, precio, categoria, stock } = req.body;
 
   if (!nombre || !precio) {
@@ -418,6 +537,7 @@ v2Router.post("/productos", verificarToken, (req, res) => {
   };
 
   productos.push(nuevoProducto);
+  await dispararWebhook("crear", nuevoProducto);
 
   sendResponse(
     res,
@@ -431,7 +551,7 @@ v2Router.post("/productos", verificarToken, (req, res) => {
   );
 });
 
-v2Router.put("/productos/:id", verificarToken, (req, res) => {
+v2Router.put("/productos/:id", verificarToken, async (req, res) => {
   const id = parseInt(req.params.id);
   const indice = productos.findIndex((p) => p.id === id);
 
@@ -465,7 +585,7 @@ v2Router.put("/productos/:id", verificarToken, (req, res) => {
     fechaCreacion: productos[indice].fechaCreacion,
     fechaActualizacion: new Date().toISOString(),
   };
-
+  await dispararWebhook("actualizar", productos[indice]);
   sendResponse(
     res,
     {
@@ -478,7 +598,7 @@ v2Router.put("/productos/:id", verificarToken, (req, res) => {
   );
 });
 
-v2Router.delete("/productos/:id", verificarToken, (req, res) => {
+v2Router.delete("/productos/:id", verificarToken, async (req, res) => {
   const id = parseInt(req.params.id);
   const indice = productos.findIndex((p) => p.id === id);
 
@@ -492,6 +612,7 @@ v2Router.delete("/productos/:id", verificarToken, (req, res) => {
   }
 
   const productoEliminado = productos.splice(indice, 1)[0];
+  await dispararWebhook("eliminar", productoEliminado);
 
   sendResponse(
     res,
@@ -511,6 +632,9 @@ app.use("/api/v2", v2Router);
 
 // Versión por defecto (v2)
 app.use("/api", v2Router);
+
+//swagger
+app.use("/api-docs", swaggerUi.serve, swaggerUi.setup(swaggerDocument));
 
 // Información de versiones
 app.get("/api/versions", (req, res) => {
@@ -659,5 +783,6 @@ process.on("SIGINT", () => {
 
 // rate limiting,
 // logging de operaciones,
+
 // documentación OpenAPI automática,
 // y un sistema de webhooks para notificar cambios en productos.
